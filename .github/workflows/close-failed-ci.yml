@@ -11,9 +11,14 @@ permissions:
 
 jobs:
   close:
+    # Maintainer toolchain PRs (`toolchain/*` branches pushed by kim-em) are exempt;
+    # see README "Contributing".
     if: >-
       github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion != 'success'
+      github.event.workflow_run.conclusion != 'success' &&
+      !(github.event.workflow_run.head_repository.full_name == github.repository &&
+        startsWith(github.event.workflow_run.head_branch, 'toolchain/') &&
+        github.event.workflow_run.actor.login == 'kim-em')
     runs-on: ubuntu-latest
     steps:
       - name: Close pull requests from the failed run

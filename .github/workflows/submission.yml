@@ -14,7 +14,62 @@ jobs:
   submission-format:
     runs-on: ubuntu-latest
     steps:
+      - name: Detect maintainer toolchain PR
+        # Narrow carve-out for maintenance (toolchain bumps); see README "Contributing".
+        # A PR qualifies only if it comes from a `toolchain/*` branch of this repository,
+        # was opened and last pushed by a maintainer, and touches only toolchain files,
+        # workflows, the README, or existing contender files (proof-only repairs, which
+        # the maintainer reviews by hand). Anything else is validated as a submission.
+        # Like the rest of this job, it treats PR contents as data and never runs them.
+        id: classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          ACTOR: ${{ github.actor }}
+          MAINTAINERS: kim-em
+        run: |
+          set -euo pipefail
+
+          is_maintainer() {
+            local user
+            for user in $MAINTAINERS; do
+              if [ "$1" = "$user" ]; then return 0; fi
+            done
+            return 1
+          }
+
+          maintenance=false
+          if [ "$HEAD_REPO" = "$BASE_REPO" ] \
+            && [[ "$HEAD_REF" == toolchain/* ]] \
+            && is_maintainer "$PR_AUTHOR" \
+            && is_maintainer "$ACTOR"; then
+            maintenance=true
+            while IFS=$'\t' read -r filename status; do
+              case "$status:$filename" in
+                modified:lean-toolchain | modified:lake-manifest.json \
+                  | modified:lakefile.toml | modified:lakefile.lean \
+                  | modified:README.md \
+                  | modified:.github/workflows/*.yml | added:.github/workflows/*.yml \
+                  | modified:Contenders/Contender[0-9]*.lean)
+                  ;;
+                *)
+                  echo "Not a maintenance file change: $status $filename"
+                  maintenance=false
+                  ;;
+              esac
+            done < <(gh api --paginate \
+              "repos/${BASE_REPO}/pulls/${PR_NUMBER}/files?per_page=100" \
+              --jq '.[] | [.filename, .status] | @tsv')
+          fi
+          echo "maintenance=$maintenance"
+          echo "maintenance=$maintenance" >> "$GITHUB_OUTPUT"
+
       - name: Validate append-only submission
+        if: steps.classify.outputs.maintenance != 'true'
         # This privileged job treats PR contents as data and never checks out or runs them.
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,7 +132,7 @@ jobs:
             --comment "Closing automatically: this PR does not have the required append-only submission format."
 
       - name: Publish successful policy status
-        if: success()
+        if: success() && steps.classify.outputs.maintenance != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -88,8 +143,23 @@ jobs:
             -f context=submission-format \
             -f description="Append-only submission format passed"
 
+      - name: Publish maintenance policy status
+        # Maintenance PRs are not auto-merged; a maintainer merges them once CI is green.
+        if: success() && steps.classify.outputs.maintenance == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          gh api --method POST "repos/${REPOSITORY}/statuses/${HEAD_SHA}" \
+            -f state=success \
+            -f context=submission-format \
+            -f description="Maintainer toolchain PR (maintenance carve-out)"
+
       - name: Enable squash auto-merge
-        if: success() && github.event.pull_request.draft == false
+        if: >-
+          success() && github.event.pull_request.draft == false &&
+          steps.classify.outputs.maintenance != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}

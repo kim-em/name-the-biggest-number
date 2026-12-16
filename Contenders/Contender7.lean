@@ -35,8 +35,10 @@ theorem contender_6_lt_contender_7 : contender_6 < contender_7 := by
       simp only [Nat.reduceAdd]
       trans 3 ^ 2
       · norm_num
+      -- Proof repaired for Lean/Mathlib v4.37.0 (proof only; statements unchanged).
+      -- Original proof by Felix Pernegger. `gcongr` now discharges its `1 ≤ 3` side goal
+      -- itself, so the `· norm_num` that used to close it was removed.
       gcongr
-      · norm_num
       rw [knuthArrow, knuthArrow_third_one]
       · simp
     apply knuthArrow_mono <;> norm_num
