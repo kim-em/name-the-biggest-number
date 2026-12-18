@@ -29,7 +29,7 @@ Every other PR goes through the usual submission checks.
 
 ## Lean toolchain
 
-The project uses Lean and Mathlib v4.37.0. Build it with `lake build`.
+The project uses Lean and Mathlib v4.37.1. Build it with `lake build`.
 
 This repository tracks stable Lean releases (not release candidates), with Mathlib on the
 matching tag. It is kept current by an AI agent working for Kim Morrison; see
